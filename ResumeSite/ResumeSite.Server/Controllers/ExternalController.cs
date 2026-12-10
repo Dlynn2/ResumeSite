@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using ResumeSite.Server.Data;
 using ResumeSite.Server.Data.Models;
 using ResumeSite.Server.DTO;
@@ -36,32 +37,49 @@ namespace ResumeSite.Server.Controllers
         }
 
         [HttpGet]
-        public async Task<ApodDto?> Get(DateTime apodDate)
+        public async Task<ActionResult<ApodDto>> Get(DateTime apodDate, CancellationToken cancellationToken)
         {
             string cacheKey = $"apod_{apodDate:yyyyMMdd}";
             if (_cache.TryGetValue(cacheKey, out ApodDto cachedApod))
             {
                 return cachedApod;
             }
-            ApodDto? apodDtoResponse = null;
-            string url = "https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&date=" + apodDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            var httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, url) { };
-            var response = await _httpClient.SendAsync(httpRequestMessage);
-            if (response.IsSuccessStatusCode)
+            string date = apodDate.ToString("yyMMdd", CultureInfo.InvariantCulture);
+            string url = $"https://science.nasa.gov/wp-json/wp/v2/apod-basic/?date_from={date}&date_to={date}&per_page=1";
+            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            if (!response.IsSuccessStatusCode)
             {
-                apodDtoResponse = JsonConvert.DeserializeObject<ApodDto>(await response.Content.ReadAsStringAsync());
-                if (apodDtoResponse != null)
-                {
-
-                    var now = DateTime.Now;
-                    var midnight = now.Date.AddDays(1);
-                    var cacheEntryOptions = new MemoryCacheEntryOptions
-                    {
-                        AbsoluteExpiration = midnight
-                    };
-                    _cache.Set(cacheKey, apodDtoResponse, cacheEntryOptions);
-                }
+                _logger.LogWarning("NASA APOD request for {ApodDate} failed with status {StatusCode}", apodDate, response.StatusCode);
+                return Problem(statusCode: StatusCodes.Status502BadGateway, title: "NASA APOD is unavailable");
             }
+
+            ApodDto apodDtoResponse;
+            try
+            {
+                var json = JToken.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+                var entries = json.Type switch
+                {
+                    JTokenType.Array => json.ToObject<List<ApodDto?>>(),
+                    JTokenType.Object => new List<ApodDto?> { json.ToObject<ApodDto>() },
+                    _ => null
+                };
+                var matches = entries?.OfType<ApodDto>().Where(entry => entry.Date.Date == apodDate.Date).ToList();
+                if (matches == null || matches.Count != 1)
+                {
+                    _logger.LogWarning("NASA APOD returned an unexpected number of entries for {ApodDate}", apodDate);
+                    return Problem(statusCode: StatusCodes.Status502BadGateway, title: "NASA APOD returned an unexpected response");
+                }
+                apodDtoResponse = matches[0];
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogWarning(ex, "NASA APOD returned invalid JSON for {ApodDate}", apodDate);
+                return Problem(statusCode: StatusCodes.Status502BadGateway, title: "NASA APOD returned an invalid response");
+            }
+
+            var midnight = DateTime.Now.Date.AddDays(1);
+            var cacheEntryOptions = new MemoryCacheEntryOptions { AbsoluteExpiration = midnight };
+            _cache.Set(cacheKey, apodDtoResponse, cacheEntryOptions);
             return apodDtoResponse;
         }
 

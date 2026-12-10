@@ -11,5 +11,11 @@
         public string Explanation { get; set; }
 
         public string url { get; set; }
+
+        public string? media_type { get; set; }
+
+        public string? hdurl { get; set; }
+
+        public string? alt { get; set; }
     }
 }
