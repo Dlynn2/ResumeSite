@@ -5,6 +5,7 @@ import {
   Typography,
   Box,
   CardMedia,
+  Link,
   useTheme,
   CircularProgress,
   Grid,
@@ -18,8 +19,106 @@ import gsap from 'gsap';
 interface IState {
   APODUrl: string;
   APODExplanation: string;
+  APODMediaType: 'image' | 'video' | null;
+  APODAlt: string;
+  APODArticleUrl: string;
   loading: boolean;
 }
+
+interface IApodResponse {
+  url?: string;
+  explanation?: string;
+  media_type?: string;
+  hdurl?: string;
+  alt?: string;
+}
+
+const isHttpsUrl = (url: string): boolean => {
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+const isImage = (url: string): boolean => {
+  try {
+    return /\.(jpg|jpeg|png|webp|avif|gif|svg)$/i.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+};
+
+const getPlainText = (html: string): string =>
+  new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim() ?? '';
+
+const getApodImageUrl = (data: IApodResponse): string => {
+  if (data.hdurl && isHttpsUrl(data.hdurl)) {
+    return data.hdurl;
+  }
+  if (data.url && isHttpsUrl(data.url) && isImage(data.url)) {
+    return data.url;
+  }
+  return '';
+};
+
+const getApodVideo = (
+  url: string
+): { href: string; embedUrl: string | null; videoUrl: string | null } | null => {
+  try {
+    const videoUrl = new URL(url);
+    if (videoUrl.protocol !== 'https:') {
+      return null;
+    }
+
+    if (/\.(mp4|webm|ogg)$/i.test(videoUrl.pathname)) {
+      return { href: videoUrl.href, embedUrl: null, videoUrl: videoUrl.href };
+    }
+
+    const host = videoUrl.hostname.toLowerCase();
+    const youtubeHosts = [
+      'youtube.com',
+      'www.youtube.com',
+      'youtube-nocookie.com',
+      'www.youtube-nocookie.com',
+    ];
+
+    if (youtubeHosts.includes(host) || host === 'youtu.be') {
+      const videoId =
+        host === 'youtu.be'
+          ? videoUrl.pathname.split('/').filter(Boolean)[0]
+          : videoUrl.pathname.startsWith('/embed/')
+            ? videoUrl.pathname.slice('/embed/'.length).split('/')[0]
+            : videoUrl.pathname === '/watch'
+              ? videoUrl.searchParams.get('v')
+              : null;
+
+      if (videoId && /^[\w-]+$/.test(videoId)) {
+        return {
+          href: videoUrl.href,
+          embedUrl: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}`,
+          videoUrl: null,
+        };
+      }
+    }
+
+    if (host === 'player.vimeo.com' && /^\/video\/\d+/.test(videoUrl.pathname)) {
+      return { href: videoUrl.href, embedUrl: videoUrl.href, videoUrl: null };
+    }
+
+    if ((host === 'vimeo.com' || host === 'www.vimeo.com') && /^\/\d+\/?$/.test(videoUrl.pathname)) {
+      return {
+        href: videoUrl.href,
+        embedUrl: `https://player.vimeo.com/video${videoUrl.pathname.replace(/\/$/, '')}`,
+        videoUrl: null,
+      };
+    }
+
+    return { href: videoUrl.href, embedUrl: null, videoUrl: null };
+  } catch {
+    return null;
+  }
+};
 
 const Inspiration: React.FC = () => {
   const theme = useTheme();
@@ -31,6 +130,9 @@ const Inspiration: React.FC = () => {
   const [state, setState] = useState<IState>({
     APODUrl: '',
     APODExplanation: '',
+    APODMediaType: null,
+    APODAlt: '',
+    APODArticleUrl: '',
     loading: true,
   });
 
@@ -42,7 +144,7 @@ const Inspiration: React.FC = () => {
     }
 
     try {
-      const response = await fetch(`external?apodDate=${getDateAsString(selectedDate)}`);
+      const response = await fetch(`/external?apodDate=${getDateAsString(selectedDate)}`);
       if (!response.ok) {
         throw new Error(response.statusText);
       }
@@ -51,20 +153,35 @@ const Inspiration: React.FC = () => {
       const contentType = response.headers.get('content-type');
       const text = await response.text();
       if (!text || !contentType || !contentType.includes('application/json')) {
-        setState({ APODUrl: '', APODExplanation: 'No image available for this date.', loading: false });
         throw new Error('No data returned from NASA APOD API');
       }
-      const data = JSON.parse(text);
+      const data: IApodResponse = JSON.parse(text);
 
       if (data.url) {
-        setState({ APODUrl: data.url, APODExplanation: data.explanation, loading: false });
+        const mediaType =
+          data.media_type === 'video' ? 'video' : data.media_type === 'image' || isImage(data.url) ? 'image' : null;
+        setState({
+          APODUrl: mediaType === 'image' ? getApodImageUrl(data) : data.url,
+          APODExplanation: getPlainText(data.explanation ?? ''),
+          APODMediaType: mediaType,
+          APODAlt: data.alt ?? 'Astronomy Picture of the Day',
+          APODArticleUrl: isHttpsUrl(data.url) ? data.url : '',
+          loading: false,
+        });
       } else {
-        setState({ APODUrl: '', APODExplanation: 'No image available for this date.', loading: false });
+        throw new Error('NASA APOD response did not contain a URL');
       }
 
       return data.url || '';
     } catch (error) {
-      setState({ APODUrl: '', APODExplanation: 'Failed to fetch APOD. Please try another date.', loading: false });
+      setState({
+        APODUrl: '',
+        APODExplanation: 'Failed to fetch APOD. Please try another date.',
+        APODMediaType: null,
+        APODAlt: '',
+        APODArticleUrl: '',
+        loading: false,
+      });
       console.error('Error fetching APOD:', error);
       return '';
     }
@@ -76,13 +193,14 @@ const Inspiration: React.FC = () => {
   //   setToken(json.access_token);
   // }
 
-  const isImage = (url: string): boolean => {
-    return /\.(jpg|jpeg|png|webp|avif|gif|svg)$/.test(url);
+  const getDateAsString = (date: Date): string => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
   };
 
-  const getDateAsString = (date: Date): string => {
-    return date.toLocaleDateString('en-CA');
-  };
+  const apodVideo = state.APODMediaType === 'video' ? getApodVideo(state.APODUrl) : null;
 
   useEffect(() => {
     // getToken();
@@ -252,10 +370,10 @@ const Inspiration: React.FC = () => {
         ref={starsContainerRef}
         sx={{
           position: 'absolute',
-          width: '200%',
+          width: '100%',
           height: '200%',
           pointerEvents: 'none',
-          left: '-50%',
+          left: 0,
           top: '-50%',
           overflow: 'hidden',
           zIndex: 0,
@@ -271,7 +389,9 @@ const Inspiration: React.FC = () => {
           id="date"
           type="date"
           defaultValue={getDateAsString(new Date())}
-          onChange={(e) => populateAPOD(new Date(e.target.value))}
+          onChange={(e) =>
+            populateAPOD(e.target.value ? new Date(`${e.target.value}T12:00:00`) : null)
+          }
           sx={{
             mb: 2,
             backgroundColor: theme.palette.background.paper,
@@ -293,7 +413,67 @@ const Inspiration: React.FC = () => {
       </Box>
       <Box sx={{ width: '100%', maxWidth: 600, mx: 'auto', zIndex: 1, marginBottom: '64px' }}>
         {!state.loading ? (
-          isImage(state.APODUrl) ? (
+          state.APODMediaType === 'video' ? (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5 }}
+            >
+              {apodVideo?.embedUrl ? (
+                <Box sx={{ width: '100%', aspectRatio: '16 / 9', overflow: 'hidden', borderRadius: 2, boxShadow: 3 }}>
+                  <iframe
+                    title="Astronomy Picture of the Day video"
+                    src={apodVideo.embedUrl}
+                    width="100%"
+                    height="100%"
+                    style={{ border: 0 }}
+                    allow="autoplay; encrypted-media; picture-in-picture; web-share"
+                    allowFullScreen
+                    loading="lazy"
+                  />
+                </Box>
+              ) : apodVideo?.videoUrl ? (
+                <Box sx={{ width: '100%', aspectRatio: '16 / 9', overflow: 'hidden', borderRadius: 2, boxShadow: 3, backgroundColor: 'black' }}>
+                  <video
+                    controls
+                    playsInline
+                    preload="metadata"
+                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  >
+                    <source src={apodVideo.videoUrl} />
+                    Your browser does not support embedded video.
+                  </video>
+                </Box>
+              ) : apodVideo ? (
+                <>
+                  <Box sx={{ width: '100%', aspectRatio: '16 / 9', overflow: 'hidden', borderRadius: 2, boxShadow: 3 }}>
+                    <iframe
+                      title="Astronomy Picture of the Day video"
+                      src={apodVideo.href}
+                      width="100%"
+                      height="100%"
+                      style={{ border: 0 }}
+                      allow="autoplay; encrypted-media; picture-in-picture; web-share"
+                      allowFullScreen
+                      loading="lazy"
+                    />
+                  </Box>
+                  <Typography variant="body2" sx={{ mt: 1 }}>
+                    <Link href={apodVideo.href} target="_blank" rel="noopener noreferrer">
+                      Open this APOD video separately
+                    </Link>
+                  </Typography>
+                </>
+              ) : (
+                <Typography variant="body2" sx={{ color: 'white' }}>
+                  This APOD video is unavailable.
+                </Typography>
+              )}
+              <Typography variant="body2" sx={{ mt: 2, color: 'white' }}>
+                {state.APODExplanation}
+              </Typography>
+            </motion.div>
+          ) : state.APODMediaType === 'image' && state.APODUrl ? (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -303,7 +483,7 @@ const Inspiration: React.FC = () => {
                 <CardMedia
                   component="img"
                   image={state.APODUrl}
-                  alt="APOD"
+                  alt={state.APODAlt}
                   sx={{
                     width: '100%',
                     maxHeight: 500,
@@ -344,9 +524,16 @@ const Inspiration: React.FC = () => {
               </Box>
             </motion.div>
           ) : (
-            <Typography variant="body2" sx={{ color: 'white' }}>
-              {state.APODExplanation}
-            </Typography>
+            <Box>
+              {state.APODArticleUrl && (
+                <Link href={state.APODArticleUrl} target="_blank" rel="noopener noreferrer">
+                  View this APOD on NASA's website
+                </Link>
+              )}
+              <Typography variant="body2" sx={{ color: 'white' }}>
+                {state.APODExplanation}
+              </Typography>
+            </Box>
           )
         ) : (
           <Grid container justifyContent="center" alignItems="center" style={{ minHeight: 200 }}>
