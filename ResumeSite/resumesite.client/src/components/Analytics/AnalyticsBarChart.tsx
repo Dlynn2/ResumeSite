@@ -24,8 +24,8 @@ export default function AnalyticsBarChart({ visitorData }: AnalyticsBarChartProp
   const growthLabel = prev === 0 ? 'N/A' : `${growth > 0 ? '+' : ''}${growth.toFixed(1)}%`;
 
   return (
-    <Card variant="outlined" sx={{ width: '100%' }}>
-      <CardContent>
+    <Card variant="outlined" sx={{ width: '100%', height: { xs: 430, lg: 470 } }}>
+      <CardContent sx={{ height: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
         <Typography component="h2" variant="subtitle2" gutterBottom>
           Page views
         </Typography>
@@ -48,7 +48,7 @@ export default function AnalyticsBarChart({ visitorData }: AnalyticsBarChartProp
             />
           </Stack>
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            Page views for the last 6 months
+            Page views by month
           </Typography>
         </Stack>
         <BarChart

@@ -10,9 +10,9 @@ import { Layout } from './components/Layout';
 
 export const ColorModeContext = React.createContext({ toggleColorMode: () => {} });
 export function App() {
-  async function getIpInfo(ip: string) {
+  async function getIpInfo() {
     try {
-      const response = await fetch(`/external/IpInfo?ip=${encodeURIComponent(ip)}`);
+      const response = await fetch('/external/IpInfo');
       if (!response.ok) {
         throw new Error(response.statusText);
       }
@@ -32,17 +32,11 @@ export function App() {
       // Already sent today, do nothing
       return;
     }
-    // Get public IP address
-    fetch('https://api.ipify.org?format=json')
-      .then((res) => res.json())
+    getIpInfo()
       .then((data) => {
-        if (data.ip) {
-          getIpInfo(data.ip);
+        if (data) {
           localStorage.setItem('ipInfoSentDate', today);
         }
-      })
-      .catch((err) => {
-        console.error('Error fetching public IP:', err);
       });
   }, []);
 

@@ -46,11 +46,11 @@ function Analytics() {
 
   return (
     <>
-      <Grid container spacing={3}>
-        <Grid size={{ xs: 12, lg: 6 }}>
+      <Grid container spacing={3} alignItems="stretch">
+        <Grid size={{ xs: 12, lg: 6 }} sx={{ minWidth: 0 }}>
           <AnalyticsBarChart visitorData={analyticsData.visitorsPerMonths} />
         </Grid>
-        <Grid size={{ xs: 12, md: 6, lg: 3 }}>
+        <Grid size={{ xs: 12, md: 6, lg: 3 }} sx={{ minWidth: 0 }}>
           <AnalyticsPieChart
             title="Visitors By Browser"
             data={analyticsData.visitorsPerBrowsers.map((b) => ({

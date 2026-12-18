@@ -68,68 +68,99 @@ export default function AnalyticsPieChart({
   return (
     <Card
       variant="outlined"
-      sx={{ display: 'flex', flexDirection: 'column', gap: '8px', flexGrow: 1 }}
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        width: '100%',
+        height: { xs: 400, md: 420, lg: 440 },
+        overflow: 'hidden',
+      }}
     >
-      <CardContent>
+      <CardContent
+        sx={{
+          height: '100%',
+          boxSizing: 'border-box',
+          overflow: 'hidden',
+          p: { xs: 2, sm: 2.5 },
+          '&:last-child': { pb: { xs: 2, sm: 2.5 } },
+        }}
+      >
         <Typography component="h2" variant="subtitle2">
           {title}
         </Typography>
-        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+        <Box
+          sx={{
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            height: { xs: 190, lg: 210 },
+          }}
+        >
           <PieChart
             colors={colors}
             margin={{
-              left: 80,
-              right: 80,
-              top: 80,
-              bottom: 80,
+              left: 10,
+              right: 10,
+              top: 10,
+              bottom: 10,
             }}
             series={[
               {
                 data: data,
-                innerRadius: 75,
-                outerRadius: 100,
+                innerRadius: 62,
+                outerRadius: 82,
                 paddingAngle: 0,
                 highlightScope: { fade: 'global', highlight: 'item' },
               },
             ]}
-            height={260}
-            width={260}
+            height={190}
+            width={190}
             hideLegend
           >
             <PieCenterLabel primaryText={total.toLocaleString()} secondaryText="Total" />
           </PieChart>
         </Box>
-        {data.map((item, index) => (
-          <Stack key={index} direction="row" sx={{ alignItems: 'center', gap: 2, pb: 2 }}>
-            <Stack sx={{ gap: 1, flexGrow: 1 }}>
+        <Box sx={{ maxHeight: 150, overflowY: 'auto', pr: 1 }}>
+          {data.map((item, index) => {
+            const percentage = total === 0 ? 0 : (item.value / total) * 100;
+
+            return (
               <Stack
+                key={`${item.label}-${index}`}
                 direction="row"
-                sx={{
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 2,
-                }}
+                sx={{ alignItems: 'center', gap: 2, pb: 2 }}
               >
-                <Typography variant="body2" sx={{ fontWeight: '500' }}>
-                  {item.label}
-                </Typography>
-                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                  {((item.value / total) * 100).toFixed(1)}%
-                </Typography>
+                <Stack sx={{ gap: 1, flexGrow: 1 }}>
+                  <Stack
+                    direction="row"
+                    sx={{
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 2,
+                    }}
+                  >
+                    <Typography variant="body2" sx={{ fontWeight: '500' }}>
+                      {item.label}
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                      {percentage.toFixed(1)}%
+                    </Typography>
+                  </Stack>
+                  <LinearProgress
+                    variant="determinate"
+                    aria-label={`Number of users for ${item.label}`}
+                    value={percentage}
+                    sx={{
+                      [`& .${linearProgressClasses.bar}`]: {
+                        backgroundColor: colors[index % colors.length],
+                      },
+                    }}
+                  />
+                </Stack>
               </Stack>
-              <LinearProgress
-                variant="determinate"
-                aria-label={`Number of users for ${item.label}`}
-                value={(item.value / total) * 100}
-                sx={{
-                  [`& .${linearProgressClasses.bar}`]: {
-                    backgroundColor: colors[index % colors.length],
-                  },
-                }}
-              />
-            </Stack>
-          </Stack>
-        ))}
+            );
+          })}
+        </Box>
       </CardContent>
     </Card>
   );
