@@ -85,18 +85,24 @@ namespace ResumeSite.Server.Controllers
 
         [HttpGet]
         [Route("IpInfo")]
-        public async Task<IActionResult> GetIpInfo([FromQuery] string ip)
+        public async Task<IActionResult> GetIpInfo(CancellationToken cancellationToken)
         {
+            var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
             if (string.IsNullOrWhiteSpace(ip))
-                return BadRequest("IP address is required.");
+                return BadRequest("Unable to determine IP address.");
 
-            var ipInfoTask = GetIpInfoInternal(ip);
-            var weatherInfoTask = GetWeatherInfoInternal(ip);
+            var rateLimitKey = $"ip-info:{ip}";
+            if (_cache.TryGetValue(rateLimitKey, out _))
+                return StatusCode(StatusCodes.Status429TooManyRequests, "Analytics update is rate limited.");
+            _cache.Set(rateLimitKey, true, TimeSpan.FromMinutes(15));
+
+            var ipInfoTask = GetIpInfoInternal(ip, cancellationToken);
+            var weatherInfoTask = GetWeatherInfoInternal(ip, cancellationToken);
 
             await Task.WhenAll(ipInfoTask, weatherInfoTask);
 
-            var ipInfo = ipInfoTask.Result;
-            var weatherInfo = weatherInfoTask.Result;
+            var ipInfo = await ipInfoTask;
+            var weatherInfo = await weatherInfoTask;
             var userAgentString = Request.Headers["User-Agent"].ToString();
             var uaParser = Parser.GetDefault();
             ClientInfo clientInfo = uaParser.Parse(userAgentString);
@@ -118,7 +124,7 @@ namespace ResumeSite.Server.Controllers
             _dbContext.Add(userInfo);
             try
             {
-                await _dbContext.SaveChangesAsync();
+                await _dbContext.SaveChangesAsync(cancellationToken);
             }
             catch (Exception ex)
             {
@@ -128,33 +134,33 @@ namespace ResumeSite.Server.Controllers
             return Ok(new { IpInfo = ipInfo, WeatherInfo = weatherInfo });
         }
 
-        private async Task<IpInfoDto?> GetIpInfoInternal(string ip)
+        private async Task<IpInfoDto?> GetIpInfoInternal(string ip, CancellationToken cancellationToken)
         {
             string? apiKey = _configuration.GetValue<string>(Constants.IpStackKey);
-            string url = $"https://api.ipstack.com/{ip}?access_key={apiKey}";
+            string url = $"https://api.ipstack.com/{Uri.EscapeDataString(ip)}?access_key={Uri.EscapeDataString(apiKey ?? string.Empty)}";
 
             var httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, url);
-            var response = await _httpClient.SendAsync(httpRequestMessage);
+            var response = await _httpClient.SendAsync(httpRequestMessage, cancellationToken);
 
             if (response.IsSuccessStatusCode)
             {
-                var json = await response.Content.ReadAsStringAsync();
+                var json = await response.Content.ReadAsStringAsync(cancellationToken);
                 return JsonConvert.DeserializeObject<IpInfoDto>(json);
             }
             return null;
         }
 
-        private async Task<WeatherInfoDto?> GetWeatherInfoInternal(string ip)
+        private async Task<WeatherInfoDto?> GetWeatherInfoInternal(string ip, CancellationToken cancellationToken)
         {
             string? apiKey = _configuration.GetValue<string>(Constants.WeatherStackKey);
-            string url = $"http://api.weatherstack.com/current?access_key={apiKey}&query={ip}&units=f";
+            string url = $"https://api.weatherstack.com/current?access_key={Uri.EscapeDataString(apiKey ?? string.Empty)}&query={Uri.EscapeDataString(ip)}&units=f";
 
             var httpRequestMessage = new HttpRequestMessage(HttpMethod.Get, url);
-            var response = await _httpClient.SendAsync(httpRequestMessage);
+            var response = await _httpClient.SendAsync(httpRequestMessage, cancellationToken);
 
             if (response.IsSuccessStatusCode)
             {
-                var json = await response.Content.ReadAsStringAsync();
+                var json = await response.Content.ReadAsStringAsync(cancellationToken);
                 return JsonConvert.DeserializeObject<WeatherInfoDto>(json);
             }
             return null;
